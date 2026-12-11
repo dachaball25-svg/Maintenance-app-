@@ -1,0 +1,1 @@
+✅ assets_test.csv: เพิ่ม 2 แถว
