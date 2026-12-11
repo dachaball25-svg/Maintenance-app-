@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ซ่อมบำรุงและค่าใช้จ่าย</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f6;--card:#fff;--ink:#12303f;--mute:#5d7684;--line:#d5e0e6;--bar:#1f6f8b;--hot:#e07a00;--warn:#fff3df}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1c24;--card:#152833;--ink:#e6f0f5;--mute:#8fa9b7;--line:#254150;--bar:#4fb0cf;--hot:#ffa63d;--warn:#3a2c12}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans Thai",system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;font-weight:800;margin:0 0 4px}
+h2{font-size:16px;font-weight:600;margin:0 0 12px}
+.sub{color:var(--mute);margin:0 0 16px}
+.banner{background:var(--warn);border-left:4px solid var(--hot);padding:8px 12px;margin-bottom:16px;border-radius:4px}
+.bar{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+select{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+select:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+.kpi b{display:block;font-size:30px;font-weight:800;line-height:1.2}
+.kpi span{color:var(--mute)}
+.kpi.main{background:var(--ink);color:var(--bg)}
+.kpi.main span{color:var(--line)}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.months{display:flex;align-items:flex-end;gap:6px;height:190px;overflow-x:auto;padding-top:20px}
+.m{flex:1 0 34px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:11px;color:var(--mute)}
+.m i{display:block;width:100%;background:var(--bar);border-radius:3px 3px 0 0;min-height:2px}
+.m em{font-style:normal;color:var(--ink);font-size:11px}
+.row{display:grid;grid-template-columns:90px 1fr 80px;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.row .t{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.row .t i{display:block;height:100%;background:var(--hot)}
+.row .n{text-align:right}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mute);font-weight:600}
+td.r,th.r{text-align:right}
+.empty{color:var(--mute);padding:12px 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>ซ่อมบำรุงและค่าใช้จ่าย</h1>
+  <p class="sub" id="stamp">กำลังโหลดข้อมูล…</p>
+  <div id="banner"></div>
+  <div class="bar">
+    <select id="branch" aria-label="สาขา"></select>
+    <select id="period" aria-label="ช่วงเวลา">
+      <option value="3">3 เดือนล่าสุด</option>
+      <option value="6">6 เดือนล่าสุด</option>
+      <option value="12" selected>12 เดือนล่าสุด</option>
+      <option value="0">ทั้งหมด</option>
+    </select>
+  </div>
+  <section class="kpis" id="kpis"></section>
+  <div class="grid">
+    <div class="card"><h2>ค่าใช้จ่ายรายเดือน (บาท)</h2><div class="months" id="months"></div></div>
+    <div class="card"><h2>ค่าใช้จ่ายแยกหมวด</h2><div id="cats"></div></div>
+  </div>
+  <div class="card" style="margin-bottom:12px"><h2>รถที่ค่าใช้จ่ายสูงสุด</h2><div class="scroll" id="top"></div></div>
+  <div class="card"><h2>งานซ่อมล่าสุด</h2><div class="scroll" id="jobs"></div></div>
+</main>
+<script>
+// โฟลเดอร์ข้อมูล (ต้องอยู่ใต้ docs/ เพื่อให้ GitHub Pages เปิดได้)
+const DATA = "data/";
+const baht = n => "฿" + Math.round(n).toLocaleString("th-TH");
+const ym = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+
+function parseCSV(text) {
+  text = text.replace(/^\uFEFF/, "");
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const [head, ...body] = rows.filter(r => r.some(x => x.trim() !== ""));
+  return body.map(r => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] || "").trim()])));
+}
+
+function sample() {
+  const assets = [
+    ["71-2276KKN","รถ 6 ล้อ 01","ขอนแก่น","รถบรรทุก","active"],["71-3350KKN","รถ 6 ล้อ 02","ขอนแก่น","รถบรรทุก","active"],
+    ["72-1180UDN","รถ 10 ล้อ 01","อุดรธานี","รถบรรทุก","active"],["72-4415UDN","รถ 10 ล้อ 02","อุดรธานี","รถบรรทุก","active"],
+    ["73-0921NMA","รถ 6 ล้อ 03","โคราช","รถบรรทุก","active"],["73-5532NMA","รถกระบะ 01","โคราช","รถกระบะ","active"]
+  ].map(a => ({asset_id:a[0],name:a[1],branch:a[2],type:a[3],status:a[4]}));
+  const jobsT = ["เปลี่ยนน้ำมันเครื่อง","เปลี่ยนผ้าเบรก","เปลี่ยนยาง","ซ่อมระบบไฟ","ตรวจเช็กระยะ"];
+  const cats = ["อะไหล่","ค่าแรง","น้ำมันหล่อลื่น"];
+  const maintenance = [], costs = []; let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const now = new Date();
+  for (let i = 0; i < 40; i++) {
+    const a = assets[Math.floor(rnd() * assets.length)], d = new Date(now.getFullYear(), now.getMonth() - Math.floor(rnd() * 10), 1 + Math.floor(rnd() * 27));
+    const id = "M" + String(i + 1).padStart(3, "0"), ds = d.toISOString().slice(0, 10);
+    maintenance.push({maintenance_id:id,date:ds,asset_id:a.asset_id,job_type:jobsT[Math.floor(rnd() * jobsT.length)],odometer:String(120000 + Math.round((10 - (now - d) / 2.6e9) * 6000 + rnd() * 3000)),vendor:"อู่กลาง"});
+    cats.forEach((c, k) => { if (k === 0 || rnd() > .4) costs.push({date:ds,asset_id:a.asset_id,maintenance_id:id,category:c,amount:String(Math.round(800 + rnd() * (k === 0 ? 9000 : 2500)))}); });
+  }
+  return {assets, maintenance, costs, demo: true};
+}
+
+async function load() {
+  try {
+    const [a, m, c] = await Promise.all(["assets","maintenance","costs"].map(async n => {
+      const r = await fetch(DATA + n + ".csv", {cache: "no-store"});
+      if (!r.ok) throw new Error(n);
+      return parseCSV(await r.text());
+    }));
+    return {assets: a, maintenance: m, costs: c, demo: false};
+  } catch (e) { return sample(); }
+}
+
+let D;
+function render() {
+  const branch = document.getElementById("branch").value, months = +document.getElementById("period").value;
+  const assetMap = Object.fromEntries(D.assets.map(a => [a.asset_id, a]));
+  const all = D.costs.map(c => ({...c, d: new Date(c.date), amount: +c.amount})).filter(c => !isNaN(c.d) && !isNaN(c.amount));
+  const latest = all.reduce((m, c) => c.d > m ? c.d : m, new Date(0));
+  const from = months ? new Date(latest.getFullYear(), latest.getMonth() - months + 1, 1) : new Date(0);
+  const ok = id => branch === "all" || (assetMap[id] && assetMap[id].branch === branch);
+  const costs = all.filter(c => c.d >= from && ok(c.asset_id));
+  const jobs = D.maintenance.map(j => ({...j, d: new Date(j.date)})).filter(j => j.d >= from && ok(j.asset_id));
+  const total = costs.reduce((s, c) => s + c.amount, 0);
+
+  const byAsset = {};
+  costs.forEach(c => byAsset[c.asset_id] = (byAsset[c.asset_id] || 0) + c.amount);
+  const km = id => { const o = jobs.filter(j => j.asset_id === id).map(j => +j.odometer).filter(x => x > 0); return o.length > 1 ? Math.max(...o) - Math.min(...o) : 0; };
+  const allKm = Object.keys(byAsset).reduce((s, id) => s + km(id), 0);
+
+  document.getElementById("kpis").innerHTML = [
+    ["main", baht(total), "ค่าใช้จ่ายรวม"],
+    ["", jobs.length.toLocaleString("th-TH"), "งานซ่อมบำรุง"],
+    ["", jobs.length ? baht(total / jobs.length) : "-", "เฉลี่ยต่อใบงาน"],
+    ["", allKm ? (total / allKm).toFixed(2) + " ฿/กม." : "-", "ค่าซ่อมต่อกิโลเมตร"]
+  ].map(k => `<div class="kpi ${k[0]}"><b>${k[1]}</b><span>${k[2]}</span></div>`).join("");
+
+  const mm = {}; costs.forEach(c => mm[ym(c.d)] = (mm[ym(c.d)] || 0) + c.amount);
+  const keys = Object.keys(mm).sort(), mx = Math.max(1, ...Object.values(mm));
+  document.getElementById("months").innerHTML = keys.length ? keys.map(k => `<div class="m"><em>${Math.round(mm[k] / 1000)}k</em><i style="height:${Math.max(1, mm[k] / mx * 130)}px"></i>${k.slice(2)}</div>`).join("") : '<div class="empty">ไม่มีข้อมูลในช่วงนี้</div>';
+
+  const cc = {}; costs.forEach(c => cc[c.category] = (cc[c.category] || 0) + c.amount);
+  const cm = Math.max(1, ...Object.values(cc));
+  document.getElementById("cats").innerHTML = Object.entries(cc).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="row"><span>${k}</span><span class="t"><i style="width:${v / cm * 100}%"></i></span><span class="n">${baht(v)}</span></div>`).join("") || '<div class="empty">ไม่มีข้อมูล</div>';
+
+  const top = Object.entries(byAsset).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  document.getElementById("top").innerHTML = top.length ? `<table><tr><th>ทะเบียน/รหัส</th><th>ชื่อ</th><th>สาขา</th><th class="r">ค่าใช้จ่าย</th><th class="r">฿/กม.</th></tr>` + top.map(([id, v]) => { const a = assetMap[id] || {}, k = km(id); return `<tr><td>${id}</td><td>${a.name || "-"}</td><td>${a.branch || "-"}</td><td class="r">${baht(v)}</td><td class="r">${k ? (v / k).toFixed(2) : "-"}</td></tr>`; }).join("") + "</table>" : '<div class="empty">ไม่มีข้อมูล</div>';
+
+  const costByJob = {}; costs.forEach(c => costByJob[c.maintenance_id] = (costByJob[c.maintenance_id] || 0) + c.amount);
+  const recent = jobs.sort((a, b) => b.d - a.d).slice(0, 15);
+  document.getElementById("jobs").innerHTML = recent.length ? `<table><tr><th>วันที่</th><th>รถ</th><th>งาน</th><th class="r">เลขไมล์</th><th>ผู้ซ่อม</th><th class="r">ค่าใช้จ่าย</th></tr>` + recent.map(j => `<tr><td>${j.date}</td><td>${j.asset_id}</td><td>${j.job_type}</td><td class="r">${(+j.odometer || 0).toLocaleString("th-TH")}</td><td>${j.vendor}</td><td class="r">${baht(costByJob[j.maintenance_id] || 0)}</td></tr>`).join("") + "</table>" : '<div class="empty">ไม่มีงานซ่อมในช่วงนี้</div>';
+}
+
+load().then(d => {
+  D = d;
+  const branches = [...new Set(D.assets.map(a => a.branch).filter(Boolean))].sort();
+  document.getElementById("branch").innerHTML = '<option value="all">ทุกสาขา</option>' + branches.map(b => `<option>${b}</option>`).join("");
+  document.getElementById("stamp").textContent = "ข้อมูลจากไฟล์ " + DATA + "*.csv";
+  if (D.demo) document.getElementById("banner").innerHTML = '<div class="banner">ยังไม่พบไฟล์ข้อมูลใน ' + DATA + ' จึงแสดงข้อมูลตัวอย่าง</div>';
+  document.getElementById("branch").onchange = document.getElementById("period").onchange = render;
+  render();
+});
+</script>
+</body>
+</html>
