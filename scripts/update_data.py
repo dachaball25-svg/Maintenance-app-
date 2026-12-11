@@ -36,7 +36,7 @@ for kind, cfg in SCHEMAS.items():
     assets = set(pd.read_csv(assets_path, dtype=str)["asset_id"]) if assets_path.exists() else set()
 
     for f in sorted(INBOX.glob(f"{kind}_*.csv")):
-        df = pd.read_csv(f, encoding="utf-8-sig", dtype=str)
+        df = pd.read_csv(f, encoding="utf-8-sig", dtype=str).dropna(how="all")
         missing = set(cfg["cols"]) - set(df.columns)
         if missing:
             report.append(f"❌ {f.name}: ขาดคอลัมน์ {missing}")
